@@ -14,6 +14,8 @@ AHEAD_LIMIT = timedelta(hours=24)
 
 
 ERRORS = {
+    'bottle_before_today': 'Choose today or use Add earlier feed for an older date.',
+    'feed_changed': 'This feed has changed. Reopen it in the diary and check the details.',
     'bottle_too_far_ahead': 'Choose a start time no more than 24 hours ahead.',
     'earlier_feed_in_future': 'An earlier feed must already have happened. Save a bottle ahead with the bottle form.',
     'only_planned_bottle_ahead': 'Choose a time that has passed. Only the last saved bottle can be set ahead.',
@@ -21,6 +23,9 @@ ERRORS = {
     'maximum_too_low': 'Enter a maximum of at least 1 or leave it empty.',
     'standard_above_maximum': 'The default amount is above the agreed maximum.',
     'invalid_night_interval': 'Choose a night interval of 3 to 8 whole hours.',
+    'invalid_weight': 'Enter a positive weight in kilograms, with up to three decimal places.',
+    'invalid_daily_goal': 'Enter a whole daily goal between 0 and 1440.',
+    'invalid_morning_start': 'Choose a morning start between 00:00 and 11:59.',
     'invalid_night_start': 'The night starts between 18:00 and 23:59.',
     'minute_taken': 'There is already a feed in this minute. Change that feed or choose the actual start time.',
     'feed_not_found': 'This feed was moved or deleted. Refresh the overview.',
@@ -53,9 +58,13 @@ class FeedingState:
     night_rhythm: NightRhythm = NightRhythm()
     standard_amount: int = DEFAULT_STANDARD_AMOUNT
     maximum_amount: int | None = None
+    daily_goal: int | None = None
+    weight_grams: int | None = None
 
 
 def save_bottle(state: FeedingState, *, start: datetime, amount: int, now: datetime, time_zone: ZoneInfo, new_id: Callable[[], str]) -> FeedingState:
+    if start.astimezone(time_zone).date() < now.astimezone(time_zone).date():
+        raise FeedError('bottle_before_today')
     if start > now + AHEAD_LIMIT:
         raise FeedError('bottle_too_far_ahead')
     feed = Feed(feed_id=new_id(), start=start, amount=valid_amount(amount))
@@ -90,8 +99,15 @@ def update_feed(state: FeedingState, *, feed_id: str, start: datetime, amount: i
     return replace(state, feeds=feeds, plan=plan)
 
 
-def delete_feed(state: FeedingState, *, feed_id: str, now: datetime, time_zone: ZoneInfo) -> FeedingState:
-    _find(feeds=state.feeds, feed_id=feed_id)
+def delete_feed(
+    state: FeedingState, *, feed_id: str, now: datetime, time_zone: ZoneInfo,
+    expected_start: datetime | None = None, expected_amount: int | None = None,
+) -> FeedingState:
+    feed = _find(feeds=state.feeds, feed_id=feed_id)
+    time_changed = expected_start is not None and feed.start.timestamp() != expected_start.timestamp()
+    amount_changed = expected_amount is not None and feed.amount != expected_amount
+    if time_changed or amount_changed:
+        raise FeedError('feed_changed')
     feeds = tuple(feed for feed in state.feeds if feed.feed_id != feed_id)
     if state.plan is None or state.plan.feed_id != feed_id:
         return replace(state, feeds=feeds)
@@ -125,6 +141,18 @@ def set_amounts(state: FeedingState, *, standard_amount: int, maximum_amount: in
     if maximum is not None and standard > maximum:
         raise FeedError('standard_above_maximum')
     return replace(state, standard_amount=standard, maximum_amount=maximum)
+
+
+def valid_weight_grams(value: object) -> int | None:
+    if type(value) is not int or not 0 <= value <= 99_999:
+        raise FeedError('invalid_weight')
+    return value or None
+
+
+def valid_daily_goal(value: object) -> int | None:
+    if type(value) is not int or not 0 <= value <= 1440:
+        raise FeedError('invalid_daily_goal')
+    return value or None
 
 
 def valid_amount(amount: object) -> int:

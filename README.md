@@ -10,12 +10,13 @@ A Home Assistant integration for bottle feeding. It keeps a diary of the bottles
 
 ## Features
 
-- **Feeding rhythm** – three hours between bottles by day; bottles started at night use the night interval (four hours by default, or your own choice of three to eight). The night runs from 22:30 to 07:00 by default; the start can be set between 18:00 and 23:59. Intervals are elapsed hours, so daylight-saving changes are handled correctly.
-- **One reminder per planned moment** – a critical notification on the phones you choose. Changing the settings never repeats a reminder for a moment that has already alerted.
+- **Feeding rhythm** – three hours between bottles by day; bottles started at night use the night interval (four hours by default, or your own choice of three to eight). The night runs from 22:30 to 07:00 by default; the start can be set between 18:00 and 23:59. An optional local morning time caps the last night interval. With a five-hour night and an 08:00 morning, a 02:00 bottle leads to 07:00 and then 10:00. A 05:00 bottle leads to 08:00 and then 11:00. After the first day bottle, three hours count from its actual start.
+- **One reminder per planned moment** – a critical notification on the phones you choose, with the planned time and any delay when it is sent. Changing the settings never repeats a reminder for a moment that has already alerted.
 - **Bottles ahead** – a bottle can be saved up to 24 hours in advance; the next reminder then counts from that bottle.
-- **Diary** – add earlier feeds, change or delete feeds, and see daily and weekly totals. The diary is stored by the integration and is also shown as a read-only calendar.
+- **Diary** – add earlier feeds, change or delete feeds, and see daily and weekly totals. Set a personal goal to see how many bottles have already been given since local midnight. Bottles saved ahead count as given once their time arrives. The timeline projects the total for the local calendar day and compares it with the daily goal. If a bottle is overdue, the projection assumes it is given now. The diary is stored by the integration and is also shown as a read-only calendar.
+- **Intake** – see the recorded bottle count and amount across the last 24 elapsed hours and on each selected diary date. An optional weight in grams shows the [Voedingscentrum](https://www.voedingscentrum.nl/nl/zwanger-en-kind/borstvoeding-en-flesvoeding/flesvoeding-geven/hoeveel-flesvoeding-heeft-mijn-baby-nodig-) general estimate of roughly 150 ml/kg per 24 hours for exclusive formula feeding after initial build-up. Follow individual advice from your child health clinic. The estimate is for comparison with recorded intake. Open the per-bottle example and enter a bottle count to compare averages. This calculation is independent of the daily goal and does not change any settings or reminders.
 - **Widgets** – `sensor.baby_feeding_next_bottle` (for example `14:30`, `Now` or `Not planned`, in the Home Assistant language) and `sensor.baby_feeding_progress` (0–100 % in steps of five). Phones get an `update_widgets` command after a change.
-- **Lock screen** – a silent Live Activity with a countdown to the next bottle, also in the Dynamic Island.
+- **Lock screen** – a silent Live Activity that counts down before the planned time and shows elapsed time afterward, also in the Dynamic Island.
 - **Dashboard card** – shipped with the integration and loaded on every dashboard; there is no resource to add.
 
 ## Requirements
@@ -42,7 +43,7 @@ Go to **Settings → Devices & services → Add integration → Baby Feeding**. 
 - **Phones for reminders** – the `notify.mobile_app_*` actions of the parents' phones.
 - **Dashboard path** – the view the reminder and the lock-screen countdown open, for example `/lovelace/baby`.
 
-Both can be changed later under **Configure**. The default amount, the agreed maximum, the night interval and the start of the night are set on the card's settings tab.
+Both can be changed later under **Configure**. The default amount, the agreed maximum, the night interval and the start of the night, morning bottle time and optional daily goal are set on the card's settings tab.
 
 ## Dashboard card
 
@@ -54,8 +55,8 @@ mode: main   # main, history, settings or timer
 | Mode | Shows |
 |---|---|
 | `main` | Countdown, the bottle form, totals and the expected bottles for the next 24 hours |
-| `history` | The diary per day, with editing |
-| `settings` | Default amount, maximum and night interval |
+| `history` | The diary by date. Open a saved feed to edit it or confirm its deletion. |
+| `settings` | Default amount, maximum, night rhythm, morning bottle and daily goal |
 | `timer` | Only the countdown, for a home view; add `navigation_path: /lovelace/baby` to open the feeding view on tap |
 
 ## Entities
@@ -74,12 +75,12 @@ Entity IDs are always English; names, texts and notifications follow the Home As
 
 | Action | Purpose |
 |---|---|
-| `baby_feeding.save_bottle` | Save a bottle (`start`, `amount`); the next reminder counts from it. Up to 24 hours ahead. |
+| `baby_feeding.save_bottle` | Save a bottle (`start`, `amount`); the next reminder counts from it. On today’s date or up to 24 hours ahead. For an older date, use Add earlier feed in the diary. |
 | `baby_feeding.add_earlier_feed` | Add a past feed without moving the reminder |
 | `baby_feeding.update_feed` | Change the time or amount of a feed (`feed_id`, `start`, `amount`) |
 | `baby_feeding.delete_feed` | Remove a feed (`feed_id`) |
 | `baby_feeding.new_bottle` | Open a new bottle in the card |
-| `baby_feeding.set_settings` | Default amount, maximum, night interval and night start (`night_starts_at`) |
+| `baby_feeding.set_settings` | Default amount, maximum, night interval, night start (`night_starts_at`), optional morning time (`morning_start`), daily count target (`daily_goal`) and weight (`weight_grams`, zero clears it). Omit the new fields to preserve them. Clear the time with an empty string and the goal with zero |
 | `baby_feeding.import_calendar` | One-time import of feeds named like `70 ml` or `70 cc` from an existing calendar, into an empty diary |
 
 Refused changes return a translated message, for example a second feed in the same minute or a bottle more than 24 hours ahead.

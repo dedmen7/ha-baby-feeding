@@ -93,6 +93,21 @@
     },
     "invalid_night_start": {
       "message": "The night starts between 18:00 and 23:59."
+    },
+    "invalid_morning_start": {
+      "message": "Choose a morning start between 00:00 and 11:59."
+    },
+    "invalid_daily_goal": {
+      "message": "Enter a whole daily goal between 0 and 1440."
+    },
+    "bottle_before_today": {
+      "message": "Choose today or use Add earlier feed for an older date."
+    },
+    "feed_changed": {
+      "message": "This feed has changed. Reopen it in the diary and check the details."
+    },
+    "invalid_weight": {
+      "message": "Enter a positive weight in kilograms, with up to three decimal places."
     }
   },
   "services": {
@@ -149,6 +164,14 @@
         "feed_id": {
           "name": "Feed",
           "description": "ID of the feed in the diary."
+        },
+        "expected_start": {
+          "name": "Original start time",
+          "description": "Checks that the saved start time still matches."
+        },
+        "expected_amount": {
+          "name": "Original amount",
+          "description": "Checks that the saved amount still matches."
         }
       }
     },
@@ -171,7 +194,7 @@
         },
         "night_custom_enabled": {
           "name": "Custom night interval",
-          "description": "Off uses 4 hours between 22:30 and 07:00."
+          "description": "Off uses four hours as the night interval."
         },
         "night_hours": {
           "name": "Night interval",
@@ -179,7 +202,19 @@
         },
         "night_starts_at": {
           "name": "Night starts at",
-          "description": "From this time until 07:00 the night interval applies. Default 22:30, earliest 18:00."
+          "description": "Time the night interval starts. Default 22:30, earliest 18:00."
+        },
+        "morning_start": {
+          "name": "Morning start",
+          "description": "Fixed time for the morning bottle. An empty string disables it."
+        },
+        "daily_goal": {
+          "name": "Daily goal",
+          "description": "Desired feeds per calendar day. Use 0 to clear."
+        },
+        "weight_grams": {
+          "name": "Weight in grams",
+          "description": "Weight for the general feeding estimate. Use 0 to clear the saved weight."
         }
       }
     },

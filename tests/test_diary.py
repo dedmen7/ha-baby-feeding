@@ -147,7 +147,7 @@ def test_a_new_bottle_opens_the_form_at_the_current_minute_once() -> None:
 
 
 def test_night_settings_replan_from_the_saved_bottle_without_touching_the_diary() -> None:
-    state = bottle(FeedingState(), start='2026-11-14T23:17', amount=45, now='2026-11-15T01:11', new_id=ids())
+    state = bottle(FeedingState(), start='2026-11-14T23:17', amount=45, now='2026-11-14T23:19', new_id=ids())
     for rhythm, due in [(NightRhythm(custom_enabled=True, custom_hours=5), '04:17'), (NightRhythm(custom_enabled=False, custom_hours=5), '03:17')]:
         changed = set_night_rhythm(state, night_rhythm=rhythm, now=local('2026-11-15T01:11'), time_zone=AMSTERDAM)
         assert changed.plan.due == local('2026-11-15T' + due)

@@ -1,6 +1,7 @@
 """The integration in a running Home Assistant: actions, entities, reminders and phone updates."""
 
 import pytest
+import voluptuous as vol
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
@@ -15,11 +16,8 @@ from custom_components.baby_feeding.const import DOMAIN
 
 from .conftest import DASHBOARD, PHONES, local, pushes
 
-REMINDER = {
-    'title': 'Time for the bottle',
-    'message': 'Fill in the amount drunk and tap Save.',
-    'data': {'url': DASHBOARD, 'push': {'sound': {'name': 'default', 'critical': 1, 'volume': 1.0}}},
-}
+def critical_reminders(phones: dict[str, list[ServiceCall]]) -> list[tuple[str, dict]]:
+    return [(phone, data) for phone, data in pushes(phones) if data.get('data', {}).get('push', {}).get('sound', {}).get('critical') == 1]
 
 
 async def call(hass: HomeAssistant, service: str, **data: object) -> dict | None:
@@ -71,10 +69,22 @@ async def test_a_refused_bottle_explains_why_and_changes_nothing(hass: HomeAssis
 async def test_the_reminder_alerts_both_phones_once_at_the_planned_moment(hass: HomeAssistant, entry: MockConfigEntry, phones: dict[str, list[ServiceCall]], freezer: FrozenDateTimeFactory) -> None:
     await call(hass, 'save_bottle', start='2026-11-14T11:12:00+01:00', amount=30)
     await advance(hass, freezer, to='2026-11-14T14:11:59')
-    assert not [push for push in pushes(phones) if push[1] == REMINDER]
+    assert not critical_reminders(phones)
     await advance(hass, freezer, to='2026-11-14T14:12:00')
     await advance(hass, freezer, to='2026-11-14T14:20:00')
-    assert sorted(phone for phone, data in pushes(phones) if data == REMINDER) == PHONES
+    assert sorted(phone for phone, _ in critical_reminders(phones)) == PHONES
+    assert all(
+        data['message'] == 'Scheduled for 14:12 · due now. Fill in the amount drunk and tap Save.'
+        and data['data']['push']['sound'] == {'name': 'default', 'critical': 1, 'volume': 1.0}
+        for _, data in critical_reminders(phones)
+    )
+    overdue_updates = [data for _, data in pushes(phones) if data.get('title') == 'Bottle overdue']
+    assert len(overdue_updates) == 2
+    assert all(data['data']['when'] == local('2026-11-14T14:12').timestamp() for data in overdue_updates)
+    assert all(data['data']['silent'] for data in overdue_updates)
+    await advance(hass=hass, freezer=freezer, to='2026-11-14T14:30')
+    assert len(critical_reminders(phones)) == 2
+    assert len([data for _, data in pushes(phones) if data.get('title') == 'Bottle overdue']) == 2
     status = hass.states.get('sensor.baby_feeding_status')
     assert status.state == 'open'
     assert status.attributes['open_start'] == local('2026-11-14T14:12').isoformat()
@@ -117,12 +127,14 @@ async def test_a_reminder_missed_during_a_restart_still_alerts_once(hass: HomeAs
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     await advance(hass, freezer, to='2026-11-14T14:31')
-    assert sorted(phone for phone, data in pushes(phones) if data == REMINDER) == PHONES
+    assert sorted(phone for phone, _ in critical_reminders(phones)) == PHONES
+    assert all('Scheduled for 14:12 · 18 min overdue.' in data['message'] for _, data in critical_reminders(phones))
 
 
 async def test_settings_change_the_rhythm_and_the_amounts(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
-    freezer.move_to(local('2026-11-15T01:11'))
+    freezer.move_to(local('2026-11-14T23:19'))
     await call(hass, 'save_bottle', start='2026-11-14T23:17:00+01:00', amount=45)
+    freezer.move_to(local('2026-11-15T01:11'))
     await call(hass, 'set_settings', standard_amount=50, maximum_amount=90, night_custom_enabled=True, night_hours=5)
     assert state(hass, 'sensor.baby_feeding_next_bottle') == '04:17'
     attributes = hass.states.get('sensor.baby_feeding_status').attributes
@@ -141,6 +153,36 @@ async def test_editing_and_deleting_feeds(hass: HomeAssistant, entry: MockConfig
     assert state(hass, 'sensor.baby_feeding_next_bottle') == 'Now'
     with pytest.raises(ServiceValidationError, match='deleted'):
         await call(hass, 'delete_feed', feed_id=feeds[1]['id'])
+
+
+async def test_previous_day_requires_historical_entry_after_local_midnight(
+    hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory,
+) -> None:
+    freezer.move_to(local('2026-11-15T00:05'))
+    yesterday='2026-11-14T22:55:00Z'
+    with pytest.raises(ServiceValidationError, match='Add earlier feed'):
+        await call(hass=hass, service='save_bottle', start=yesterday, amount=70)
+    assert not hass.states.get('sensor.baby_feeding_status').attributes['feeds']
+    await call(hass=hass, service='add_earlier_feed', start=yesterday, amount=70)
+    assert hass.states.get('sensor.baby_feeding_status').attributes['plan'] is None
+    await call(hass=hass, service='save_bottle', start='2026-11-14T23:03:00Z', amount=80)
+    assert hass.states.get('sensor.baby_feeding_status').attributes['plan']['feed_start'] == local('2026-11-15T00:03').isoformat()
+
+
+async def test_deleting_after_an_edit_on_another_phone_requires_fresh_details(
+    hass: HomeAssistant, entry: MockConfigEntry,
+) -> None:
+    result = await call(hass=hass, service='save_bottle', start='2026-11-14T12:30:47+01:00', amount=70)
+    feed_id = result['plan_feed_id']
+    start='2026-11-14T11:30:47Z'
+    await call(hass=hass, service='update_feed', feed_id=feed_id, start=start, amount=75)
+    with pytest.raises(ServiceValidationError, match='has changed'):
+        await call(hass=hass, service='delete_feed', feed_id=feed_id, expected_start=start, expected_amount=70)
+    with pytest.raises(ServiceValidationError, match='has changed'):
+        await call(hass=hass, service='delete_feed', feed_id=feed_id, expected_start='2026-11-14T11:30:00Z', expected_amount=75)
+    assert hass.states.get('sensor.baby_feeding_status').attributes['feeds'][0]['amount'] == 75
+    await call(hass=hass, service='delete_feed', feed_id=feed_id, expected_start=start, expected_amount=75)
+    assert not hass.states.get('sensor.baby_feeding_status').attributes['feeds']
 
 
 async def test_a_new_bottle_opens_the_form(hass: HomeAssistant, entry: MockConfigEntry) -> None:
@@ -164,7 +206,7 @@ async def test_importing_the_old_calendar_once(hass: HomeAssistant, entry: MockC
     response = await call(hass, 'import_calendar', entity_id='calendar.oud_dagboek')
     assert response == {'imported': 2, 'skipped': 1}
     assert state(hass, 'sensor.baby_feeding_next_bottle') == '14:00'
-    assert not [data for _, data in pushes(phones) if data == REMINDER]
+    assert not critical_reminders(phones)
     with pytest.raises(ServiceValidationError, match='empty diary'):
         await call(hass, 'import_calendar', entity_id='calendar.oud_dagboek')
 
@@ -205,7 +247,7 @@ async def test_an_import_whose_planned_moment_passed_does_not_alert_again(hass: 
     await call(hass, 'import_calendar', entity_id='calendar.oud_dagboek')
     await advance(hass, freezer, to='2026-11-14T12:45')
     assert state(hass, 'sensor.baby_feeding_next_bottle') == 'Now'
-    assert not [data for _, data in pushes(phones) if data == REMINDER]
+    assert not critical_reminders(phones)
 
 
 async def test_dutch_home_assistant_gets_dutch_texts_but_the_same_entity_ids(hass: HomeAssistant, entry: MockConfigEntry, phones: dict[str, list[ServiceCall]], freezer: FrozenDateTimeFactory) -> None:
@@ -248,3 +290,61 @@ async def test_an_earlier_night_start_turns_a_ten_oclock_bottle_into_a_night_bot
     assert hass.states.get('sensor.baby_feeding_status').attributes['night_starts_at'] == '22:00'
     with pytest.raises(ServiceValidationError):
         await call(hass, 'set_settings', standard_amount=70, night_custom_enabled=True, night_hours=6, night_starts_at='12:00')
+
+
+async def test_morning_and_daily_goal_persist_and_reschedule_both_phones(hass: HomeAssistant, entry: MockConfigEntry, phones: dict[str, list[ServiceCall]], freezer: FrozenDateTimeFactory) -> None:
+    freezer.move_to(local('2026-11-15T05:00'))
+    await call(hass=hass, service='save_bottle', start=local('2026-11-15T05:00'), amount=80)
+    settings = dict(standard_amount=90, night_custom_enabled=True, night_hours=5)
+    await call(hass=hass, service='set_settings', **settings, morning_start='08:00', daily_goal=7)
+    await call(hass=hass, service='set_settings', **settings)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    snapshot = hass.states.get('sensor.baby_feeding_status').attributes
+    assert (snapshot['morning_start'], snapshot['daily_goal'], snapshot['night_hours']) == ('08:00', 7, 5)
+    assert len(snapshot['feeds']) == 1
+    assert snapshot['plan']['due'] == local('2026-11-15T08:00').isoformat()
+    await advance(hass=hass, freezer=freezer, to='2026-11-15T08:00')
+    assert sorted(phone for phone, _ in critical_reminders(phones)) == PHONES
+    await call(hass=hass, service='set_settings', **settings, morning_start='', daily_goal=0)
+    assert hass.states.get('sensor.baby_feeding_status').attributes['daily_goal'] is None
+    assert hass.states.get('sensor.baby_feeding_status').attributes['morning_start'] is None
+
+
+async def test_an_early_day_bottle_skips_the_eight_oclock_reminder(hass: HomeAssistant, entry: MockConfigEntry, phones: dict[str, list[ServiceCall]], freezer: FrozenDateTimeFactory) -> None:
+    freezer.move_to(local('2026-11-15T02:00'))
+    await call(hass=hass, service='set_settings', standard_amount=80, night_custom_enabled=True, night_hours=5, morning_start='08:00', daily_goal=7)
+    await call(hass=hass, service='save_bottle', start=local('2026-11-15T02:00'), amount=80)
+    await advance(hass=hass, freezer=freezer, to='2026-11-15T07:00')
+    assert sorted(phone for phone, _ in critical_reminders(phones)) == PHONES
+    await call(hass=hass, service='save_bottle', start=local('2026-11-15T07:00'), amount=80)
+    assert state(hass=hass, entity_id='sensor.baby_feeding_next_bottle') == '10:00'
+    await advance(hass=hass, freezer=freezer, to='2026-11-15T08:00')
+    assert sorted(phone for phone, _ in critical_reminders(phones)) == PHONES
+    await advance(hass=hass, freezer=freezer, to='2026-11-15T10:00')
+    assert len(critical_reminders(phones)) == 4
+
+
+async def test_optional_weight_is_shared_and_persists_without_changing_the_feeding_plan(
+    hass: HomeAssistant, entry: MockConfigEntry,
+) -> None:
+    await call(hass=hass, service='save_bottle', start='2026-11-14T12:30:00+01:00', amount=70)
+    status_id = 'sensor.baby_feeding_status'
+    before = hass.states.get(status_id).attributes
+    assert before['weight_grams'] is None
+    settings = {'standard_amount': 20, 'night_custom_enabled': False, 'night_hours': 4}
+    for invalid in (-1, 100000, True):
+        with pytest.raises(ServiceValidationError):
+            await call(hass=hass, service='set_settings', weight_grams=invalid, **settings)
+    with pytest.raises(vol.Invalid, match='expected int'):
+        await call(hass=hass, service='set_settings', weight_grams=4000.5, **settings)
+    await call(hass=hass, service='set_settings', weight_grams=4255, **settings)
+    await call(hass=hass, service='set_settings', **settings)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    saved = hass.states.get(status_id).attributes
+    assert saved['weight_grams'] == 4255
+    assert saved['feeds'] == before['feeds']
+    assert saved['plan'] == before['plan']
+    await call(hass=hass, service='set_settings', weight_grams=0, **settings)
+    assert hass.states.get(status_id).attributes['weight_grams'] is None

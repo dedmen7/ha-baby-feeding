@@ -106,3 +106,33 @@ def test_the_default_night_starts_at_half_past_ten() -> None:
 def test_the_night_must_start_in_the_evening(starts_at: object) -> None:
     with pytest.raises(ValueError):
         NightRhythm(starts_at=starts_at)
+
+
+@pytest.mark.parametrize(('given', 'due'), [
+    ('2026-11-27T23:00+01:00', '2026-11-28T04:00+01:00'),
+    ('2026-11-28T02:00+01:00', '2026-11-28T07:00+01:00'),
+    ('2026-11-28T02:30+01:00', '2026-11-28T07:30+01:00'),
+    ('2026-11-28T05:00+01:00', '2026-11-28T08:00+01:00'),
+    ('2026-11-28T07:00+01:00', '2026-11-28T10:00+01:00'),
+    ('2026-11-28T07:30+01:00', '2026-11-28T10:30+01:00'),
+    ('2026-11-28T08:00+01:00', '2026-11-28T11:00+01:00'),
+    ('2026-11-28T08:12+01:00', '2026-11-28T11:12+01:00'),
+    ('2026-03-29T04:15+02:00', '2026-03-29T08:00+02:00'),
+    ('2026-10-25T04:15+01:00', '2026-10-25T08:00+01:00'),
+])
+def test_morning_caps_the_overnight_interval_and_an_early_day_bottle_starts_the_day(given: str, due: str) -> None:
+    rhythm = NightRhythm(custom_enabled=True, custom_hours=5, morning_start=time(hour=8))
+    assert next_due(start=moment(given), night_rhythm=rhythm, time_zone=AMSTERDAM) == moment(due)
+
+
+@pytest.mark.parametrize(('given', 'due'), [
+    ('2026-12-08T19:00+01:00', '2026-12-08T22:00+01:00'),
+    ('2026-12-08T22:00+01:00', '2026-12-09T08:00+01:00'),
+    ('2026-12-08T23:30+01:00', '2026-12-09T08:00+01:00'),
+    ('2026-12-09T02:00+01:00', '2026-12-09T08:00+01:00'),
+    ('2026-12-09T08:00+01:00', '2026-12-09T11:00+01:00'),
+    ('2026-03-28T22:00+01:00', '2026-03-29T08:00+02:00'),
+])
+def test_no_night_feeds_skips_overnight_bottles_until_morning_start(given: str, due: str) -> None:
+    rhythm = NightRhythm(custom_enabled=True, custom_hours=5, starts_at=time(hour=22), morning_start=time(hour=8), no_night_feeds=True)
+    assert next_due(start=moment(given), night_rhythm=rhythm, time_zone=AMSTERDAM) == moment(due)

@@ -32,23 +32,46 @@ def progress_percent(*, plan: Plan | None, now: datetime) -> int:
     return max(0, min(100, int(elapsed * 20 // span) * 5))
 
 
+def feeding_reminder(*, plan: Plan, now: datetime, time_zone: ZoneInfo, dashboard_url: str, language: str) -> dict[str, Any]:
+    summary = _due_status(due=plan.due, now=now, time_zone=time_zone, language=language)
+    return {
+        'title': text(language, 'reminder_title'),
+        'message': text(language, 'reminder_message', summary=summary),
+        'data': {'url': dashboard_url, 'push': {'sound': {'name': 'default', 'critical': 1, 'volume': 1.0}}},
+    }
+
+
 def lock_screen_message(*, plan: Plan | None, now: datetime, time_zone: ZoneInfo, dashboard_url: str, language: str) -> dict[str, Any] | None:
     if plan is None:
         return None
     title = text(language, 'next_bottle')
-    base = {'tag': LIVE_ACTIVITY_TAG, 'live_update': True, 'silent': True}
-    style = {**STYLE, 'url': dashboard_url}
-    if plan.due <= now:
-        data = {**base, 'progress': 1, 'progress_max': 1, 'critical_text': text(language, 'now'), **style}
-        return {'title': title, 'message': text(language, 'bottle_due'), 'data': data}
     due_clock = _clock(moment=plan.due, time_zone=time_zone)
+    base = {
+        'tag': LIVE_ACTIVITY_TAG, 'live_update': True, 'silent': True,
+        'chronometer': True, 'when': plan.due.timestamp(), 'when_relative': False,
+        **STYLE, 'url': dashboard_url,
+    }
+    if plan.due <= now:
+        data = {**base, 'progress': 1, 'progress_max': 1, 'critical_text': text(language, 'due_since', due=due_clock)}
+        return {
+            'title': text(language, 'bottle_overdue'),
+            'message': _due_status(due=plan.due, now=now, time_zone=time_zone, language=language),
+            'data': data,
+        }
     feed_key = 'bottle_ahead' if plan.feed_start > now else 'last_bottle'
     feed = text(language, feed_key, time=_clock(moment=plan.feed_start, time_zone=time_zone))
-    data = {
-        **base, 'chronometer': True, 'when': int((plan.due - now).total_seconds()), 'when_relative': True,
-        'critical_text': due_clock, 'progress_bar_direction': 'increasing', **style,
-    }
+    data = {**base, 'critical_text': due_clock, 'progress_bar_direction': 'increasing'}
     return {'title': title, 'message': text(language, 'countdown', due=due_clock, feed=feed), 'data': data}
+
+
+def _due_status(*, due: datetime, now: datetime, time_zone: ZoneInfo, language: str) -> str:
+    minutes_late = int(max(0, now.timestamp() - due.timestamp()) // 60)
+    due_clock = _clock(moment=due, time_zone=time_zone)
+    if minutes_late == 0:
+        return text(language, 'due_now', due=due_clock)
+    hours, minutes = divmod(minutes_late, 60)
+    elapsed = text(language, 'late_hours', hours=str(hours), minutes=str(minutes)) if hours else f'{minutes} min'
+    return text(language, 'due_late', due=due_clock, elapsed=elapsed)
 
 
 def _clock(*, moment: datetime, time_zone: ZoneInfo) -> str:

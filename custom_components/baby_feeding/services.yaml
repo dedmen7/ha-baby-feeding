@@ -50,6 +50,15 @@ delete_feed:
       required: true
       selector:
         text:
+    expected_start:
+      selector:
+        datetime:
+    expected_amount:
+      selector:
+        number:
+          min: 0
+          max: 9999
+          mode: box
 new_bottle:
 set_settings:
   fields:
@@ -84,6 +93,27 @@ set_settings:
     night_starts_at:
       selector:
         time:
+    morning_start:
+      selector:
+        time:
+    daily_goal:
+      selector:
+        number:
+          min: 0
+          max: 1440
+          step: 1
+          mode: box
+    weight_grams:
+      selector:
+        number:
+          min: 0
+          max: 99999
+          step: 1
+          mode: box
+          unit_of_measurement: g
+    no_night_feeds:
+      selector:
+        boolean:
 import_calendar:
   fields:
     entity_id:

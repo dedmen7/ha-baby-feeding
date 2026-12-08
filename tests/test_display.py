@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from custom_components.baby_feeding.display import lock_screen_message, next_bottle_text, progress_percent
+from custom_components.baby_feeding.display import feeding_reminder, lock_screen_message, next_bottle_text, progress_percent
 from custom_components.baby_feeding.planning import Plan
 
 AMSTERDAM = ZoneInfo('Europe/Amsterdam')
@@ -55,7 +55,7 @@ def test_lock_screen_counts_down_to_the_next_bottle() -> None:
         'title': 'Next bottle',
         'message': 'at 20:00 · last bottle 17:00',
         'data': {
-            'tag': 'baby_feeding', 'live_update': True, 'silent': True, 'chronometer': True, 'when': 9000, 'when_relative': True,
+            'tag': 'baby_feeding', 'live_update': True, 'silent': True, 'chronometer': True, 'when': local('2026-11-14T20:00').timestamp(), 'when_relative': False,
             'critical_text': '20:00', 'progress_bar_direction': 'increasing', **STYLE,
         },
     }
@@ -64,17 +64,40 @@ def test_lock_screen_counts_down_to_the_next_bottle() -> None:
 def test_lock_screen_names_a_bottle_that_is_set_ahead() -> None:
     message = lock_screen_message(plan=plan(start='2026-11-14T17:10', due='2026-11-14T20:10'), now=local('2026-11-14T16:50'), time_zone=AMSTERDAM, dashboard_url=DASHBOARD, language='en')
     assert message['message'] == 'at 20:10 · bottle at 17:10'
-    assert message['data']['when'] == 12000
+    assert message['data']['when'] == local('2026-11-14T20:10').timestamp()
 
 
-@pytest.mark.parametrize('due', ['2026-11-14T17:30', '2026-11-14T17:20'])
-def test_lock_screen_shows_that_the_bottle_is_due(due: str) -> None:
-    message = lock_screen_message(plan=plan(start='2026-11-14T14:30', due=due), now=local('2026-11-14T17:30'), time_zone=AMSTERDAM, dashboard_url=DASHBOARD, language='en')
+@pytest.mark.parametrize(('due', 'summary'), [
+    ('2026-11-14T17:30', 'Gepland om 17:30 · nu aan de beurt'),
+    ('2026-11-14T17:20', 'Gepland om 17:20 · 10 min over tijd'),
+    ('2026-11-14T16:17', 'Gepland om 16:17 · 1 uur 13 min over tijd'),
+])
+def test_overdue_reminder_and_live_activity_use_the_original_deadline(due: str, summary: str) -> None:
+    planned = plan(start='2026-11-14T13:30', due=due)
+    now = local('2026-11-14T17:30')
+    message = lock_screen_message(plan=planned, now=now, time_zone=AMSTERDAM, dashboard_url=DASHBOARD, language='nl')
     assert message == {
-        'title': 'Next bottle',
-        'message': 'Time for the bottle',
-        'data': {'tag': 'baby_feeding', 'live_update': True, 'silent': True, 'progress': 1, 'progress_max': 1, 'critical_text': 'Now', **STYLE},
+        'title': 'Fles over tijd',
+        'message': summary,
+        'data': {
+            'tag': 'baby_feeding', 'live_update': True, 'silent': True,
+            'chronometer': True, 'when': local(due).timestamp(), 'when_relative': False,
+            'progress': 1, 'progress_max': 1, 'critical_text': 'Sinds ' + due[-5:], **STYLE,
+        },
     }
+    reminder = feeding_reminder(plan=planned, now=now, time_zone=AMSTERDAM, dashboard_url=DASHBOARD, language='nl')
+    assert reminder['message'].startswith(summary + '. ')
+    assert reminder['data']['push']['sound'] == {'name': 'default', 'critical': 1, 'volume': 1.0}
+
+
+def test_overdue_minutes_are_elapsed_time_through_a_clock_change() -> None:
+    due = datetime.fromisoformat('2026-10-25T02:50:00+02:00')
+    planned = Plan(feed_id='feed-1', feed_start=local('2026-10-24T22:50'), due=due)
+    reminder = feeding_reminder(
+        plan=planned, now=datetime.fromisoformat('2026-10-25T02:10:00+01:00'),
+        time_zone=AMSTERDAM, dashboard_url=DASHBOARD, language='en',
+    )
+    assert reminder['message'].startswith('Scheduled for 02:50 · 20 min overdue.')
 
 
 def test_lock_screen_stays_untouched_without_a_plan() -> None:

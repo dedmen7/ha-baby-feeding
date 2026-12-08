@@ -76,7 +76,7 @@ class StatusSensor(FeedingSensor):
 
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = ['open', 'saved']
-    _unrecorded_attributes = frozenset({'plan', 'feeds', 'open_start'})
+    _unrecorded_attributes = frozenset({'plan', 'feeds', 'open_start', 'weight_grams'})
 
     def __init__(self, manager: FeedingManager) -> None:
         super().__init__(manager, key='status', icon='mdi:notebook-outline')
@@ -100,7 +100,11 @@ class StatusSensor(FeedingSensor):
             'maximum_amount': state.maximum_amount,
             'night_custom_enabled': state.night_rhythm.custom_enabled,
             'night_hours': state.night_rhythm.custom_hours,
+            'morning_start': state.night_rhythm.morning_start.strftime('%H:%M') if state.night_rhythm.morning_start else None,
+            'daily_goal': state.daily_goal,
+            'weight_grams': state.weight_grams,
             'night_starts_at': state.night_rhythm.starts_at.strftime('%H:%M'),
+            'no_night_feeds': state.night_rhythm.no_night_feeds,
             'feeds': [{'id': feed.feed_id, 'start': _local(feed.start), 'amount': feed.amount} for feed in state.feeds if feed.start >= since],
         }
 

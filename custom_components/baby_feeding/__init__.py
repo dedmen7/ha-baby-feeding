@@ -80,7 +80,17 @@ def _register_services(hass: HomeAssistant) -> None:
         'update_feed', FEED_SCHEMA.extend({vol.Required('feed_id'): cv.string}),
         lambda target, data: target.async_update_feed(feed_id=data['feed_id'], start=data['start'], amount=data['amount']),
     )
-    register('delete_feed', vol.Schema({vol.Required('feed_id'): cv.string}), lambda target, data: target.async_delete_feed(feed_id=data['feed_id']))
+    register(
+        'delete_feed',
+        vol.Schema({
+            vol.Required('feed_id'): cv.string,
+            vol.Optional('expected_start'): cv.datetime,
+            vol.Optional('expected_amount'): AMOUNT,
+        }),
+        lambda target, data: target.async_delete_feed(
+            feed_id=data['feed_id'], expected_start=data.get('expected_start'), expected_amount=data.get('expected_amount'),
+        ),
+    )
     register('new_bottle', vol.Schema({}), lambda target, data: target.async_new_bottle())
     register(
         'set_settings',
@@ -90,10 +100,16 @@ def _register_services(hass: HomeAssistant) -> None:
             vol.Required('night_custom_enabled'): cv.boolean,
             vol.Required('night_hours'): vol.All(vol.Coerce(int), vol.Range(min=3, max=8)),
             vol.Optional('night_starts_at'): cv.time,
+            vol.Optional('morning_start'): vol.Any('', cv.time),
+            vol.Optional('daily_goal'): vol.All(int, vol.Range(min=0, max=1440)),
+            vol.Optional('weight_grams'): int,
+            vol.Optional('no_night_feeds'): cv.boolean,
         }),
         lambda target, data: target.async_set_settings(
             standard_amount=data['standard_amount'], maximum_amount=data.get('maximum_amount'),
             night_custom_enabled=data['night_custom_enabled'], night_hours=data['night_hours'], night_starts_at=data.get('night_starts_at'),
+            morning_start=data.get('morning_start'), daily_goal=data.get('daily_goal'), weight_grams=data.get('weight_grams'),
+            no_night_feeds=data.get('no_night_feeds'),
         ),
     )
     register('import_calendar', vol.Schema({vol.Required('entity_id'): cv.entity_id}), lambda target, data: target.async_import_calendar(entity_id=data['entity_id']))

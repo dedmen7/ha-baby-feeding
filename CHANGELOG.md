@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- The bottle form follows the local date at midnight. Use the diary to record a bottle from an earlier day. Saved feeds can be deleted from the diary after checking the date, time and amount.
+
+- Set a morning bottle time and track a personal daily feeding goal in the card. The reminder and forecast follow the same morning transition, and when a morning start is set the daily total and goal count from that morning start to the next morning.
+- Optional **No night feeds (daytime only)** setting (`no_night_feeds`) to skip overnight bottles and schedule the next bottle directly at the configured morning start.
+
 ## 0.3.1
 
 - The card follows the language each user picked in their profile, so one parent can use it in English and the other in Dutch. Without a choice it follows the Home Assistant system language, as before.

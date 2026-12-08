@@ -93,6 +93,21 @@
     },
     "invalid_night_start": {
       "message": "De nacht begint tussen 18:00 en 23:59."
+    },
+    "invalid_morning_start": {
+      "message": "Kies een ochtendstart tussen 00:00 en 11:59."
+    },
+    "invalid_daily_goal": {
+      "message": "Kies een heel dagdoel tussen 0 en 1440."
+    },
+    "bottle_before_today": {
+      "message": "Kies vandaag of gebruik Eerdere voeding toevoegen voor een oudere datum."
+    },
+    "feed_changed": {
+      "message": "Deze voeding is aangepast. Open de voeding opnieuw in het dagboek en controleer de gegevens."
+    },
+    "invalid_weight": {
+      "message": "Vul een positief gewicht in kg in met maximaal drie decimalen."
     }
   },
   "services": {
@@ -149,6 +164,14 @@
         "feed_id": {
           "name": "Voeding",
           "description": "ID van de voeding uit het dagboek."
+        },
+        "expected_start": {
+          "name": "Oorspronkelijke begintijd",
+          "description": "Controleert of de opgeslagen begintijd nog overeenkomt."
+        },
+        "expected_amount": {
+          "name": "Oorspronkelijke hoeveelheid",
+          "description": "Controleert of de opgeslagen hoeveelheid nog overeenkomt."
         }
       }
     },
@@ -171,7 +194,7 @@
         },
         "night_custom_enabled": {
           "name": "Eigen nachtinterval",
-          "description": "Uit gebruikt 4 uur tussen 22:30 en 07:00."
+          "description": "Uit gebruikt vier uur als nachtinterval."
         },
         "night_hours": {
           "name": "Nachtinterval",
@@ -179,7 +202,19 @@
         },
         "night_starts_at": {
           "name": "Nacht begint om",
-          "description": "Vanaf deze tijd tot 07:00 geldt het nachtinterval. Standaard 22:30, vroegst 18:00."
+          "description": "Tijd waarop het nachtinterval ingaat. Standaard 22:30, op zijn vroegst 18:00."
+        },
+        "morning_start": {
+          "name": "Ochtendstart",
+          "description": "Vaste tijd voor de ochtendfles. Een lege waarde schakelt dit uit."
+        },
+        "daily_goal": {
+          "name": "Dagdoel",
+          "description": "Gewenst aantal voedingen per kalenderdag. Kies 0 om te wissen."
+        },
+        "weight_grams": {
+          "name": "Gewicht in gram",
+          "description": "Gewicht voor de algemene richtwaarde. Gebruik 0 om het opgeslagen gewicht te wissen."
         }
       }
     },

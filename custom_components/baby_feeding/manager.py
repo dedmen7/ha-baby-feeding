@@ -28,11 +28,10 @@ from .const import (
     WIDGET_REFRESH,
 )
 from .diary import Feed, FeedError, FeedingState
-from .display import lock_screen_message, next_bottle_text
+from .display import feeding_reminder, lock_screen_message, next_bottle_text
 from .persistence import from_stored, to_stored
 from .planning import plan_for_feed
 from .schedule import NightRhythm
-from .texts import text
 
 _LOGGER = logging.getLogger(__name__)
 IMPORTED_AMOUNT = re.compile(r'^\s*(\d+)\s*(cc|ml)\s*$', re.IGNORECASE)
@@ -90,8 +89,9 @@ class FeedingManager:
         return lambda: self._listeners.remove(listener)
 
     async def async_save_bottle(self, *, start: datetime, amount: int) -> FeedingState:
-        now = dt_util.now()
-        return await self._change(lambda state: diary.save_bottle(state, start=start, amount=amount, now=now, time_zone=self.time_zone, new_id=_new_id))
+        return await self._change(lambda state: diary.save_bottle(
+            state, start=start, amount=amount, now=dt_util.now(), time_zone=self.time_zone, new_id=_new_id,
+        ))
 
     async def async_add_earlier_feed(self, *, start: datetime, amount: int) -> FeedingState:
         now = dt_util.now()
@@ -101,9 +101,13 @@ class FeedingManager:
         now = dt_util.now()
         return await self._change(lambda state: diary.update_feed(state, feed_id=feed_id, start=start, amount=amount, now=now, time_zone=self.time_zone))
 
-    async def async_delete_feed(self, *, feed_id: str) -> FeedingState:
-        now = dt_util.now()
-        return await self._change(lambda state: diary.delete_feed(state, feed_id=feed_id, now=now, time_zone=self.time_zone))
+    async def async_delete_feed(
+        self, *, feed_id: str, expected_start: datetime | None = None, expected_amount: int | None = None,
+    ) -> FeedingState:
+        return await self._change(lambda state: diary.delete_feed(
+            state, feed_id=feed_id, now=dt_util.now(), time_zone=self.time_zone,
+            expected_start=expected_start, expected_amount=expected_amount,
+        ))
 
     async def async_new_bottle(self) -> FeedingState:
         now = dt_util.now()
@@ -111,16 +115,28 @@ class FeedingManager:
 
     async def async_set_settings(
         self, *, standard_amount: int, maximum_amount: int | None, night_custom_enabled: bool, night_hours: int, night_starts_at: time | None = None,
+        morning_start: time | str | None = None, daily_goal: int | None = None, weight_grams: int | None = None, no_night_feeds: bool | None = None,
     ) -> FeedingState:
         now = dt_util.now()
 
         def change(state: FeedingState) -> FeedingState:
             starts_at = night_starts_at or state.night_rhythm.starts_at
+            morning = state.night_rhythm.morning_start if morning_start is None else morning_start or None
+            skip_night = state.night_rhythm.no_night_feeds if no_night_feeds is None else bool(no_night_feeds)
             try:
-                rhythm = NightRhythm(custom_enabled=night_custom_enabled, custom_hours=night_hours, starts_at=starts_at)
+                rhythm = NightRhythm(
+                    custom_enabled=night_custom_enabled, custom_hours=night_hours, starts_at=starts_at,
+                    morning_start=morning, no_night_feeds=skip_night,
+                )
             except ValueError as error:
+                if 'morning' in str(error):
+                    raise FeedError('invalid_morning_start') from error
                 raise FeedError('invalid_night_start' if 'starts' in str(error) else 'invalid_night_interval') from error
             with_amounts = diary.set_amounts(state, standard_amount=standard_amount, maximum_amount=maximum_amount)
+            if daily_goal is not None:
+                with_amounts = replace(with_amounts, daily_goal=diary.valid_daily_goal(daily_goal))
+            if weight_grams is not None:
+                with_amounts = replace(with_amounts, weight_grams=diary.valid_weight_grams(weight_grams))
             return diary.set_night_rhythm(with_amounts, night_rhythm=rhythm, now=now, time_zone=self.time_zone)
 
         return await self._change(change)
@@ -138,7 +154,7 @@ class FeedingManager:
         feeds, skipped = _feeds_from_events(events)
 
         def change(state: FeedingState) -> FeedingState:
-            imported = FeedingState(feeds=feeds, night_rhythm=state.night_rhythm, standard_amount=state.standard_amount, maximum_amount=state.maximum_amount)
+            imported = replace(state, feeds=feeds, pending=None, plan=None)
             newest = max((feed for feed in feeds if feed.start <= now + diary.AHEAD_LIMIT), key=lambda feed: feed.start, default=None)
             if newest is None:
                 return imported
@@ -158,8 +174,8 @@ class FeedingManager:
                 raise ServiceValidationError(str(error), translation_domain=DOMAIN, translation_key=error.key) from error
             if updated == self.state:
                 return updated
-            self.state = updated
             await self._store.async_save(to_stored(updated))
+            self.state = updated
         self._after_change()
         await self._async_handle_due()
         return updated
@@ -191,16 +207,18 @@ class FeedingManager:
         self._notify_listeners()
 
     async def _async_handle_due(self) -> None:
-        now = dt_util.now()
         async with self._lock:
+            now = dt_util.now()
             updated, alerted = diary.alert(self.state, now=now)
-            if not alerted:
+            if not alerted or updated.plan is None:
                 return
             self.state = updated
             await self._store.async_save(to_stored(updated))
         self._notify_listeners()
         self._schedule_phone_update()
-        reminder = {'title': text(self.language, 'reminder_title'), 'message': text(self.language, 'reminder_message'), 'data': {'url': self.dashboard_url, 'push': {'sound': {'name': 'default', 'critical': 1, 'volume': 1.0}}}}
+        reminder = feeding_reminder(
+            plan=updated.plan, now=now, time_zone=self.time_zone, dashboard_url=self.dashboard_url, language=self.language,
+        )
         await self._async_send_to_phones(reminder)
 
     @callback
