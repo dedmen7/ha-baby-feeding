@@ -224,12 +224,18 @@ card._preview('current-preview',{day:'2026-11-14',time:'05:00'});
 assert.equal(card.$('current-preview').textContent,'Ochtendfles om 08:00.');
 now='2026-11-14T19:00:00+01:00';card._tick();
 assert.equal(card.$('goal-count').textContent,'Vandaag 3 van 7 voedingen gegeven');
-assert.equal(card.$('goal-since').textContent,'Sinds 08:00');
-// With morning_start set to 08:00, the feeding day continues overnight and resets at 08:00.
+assert.equal(card.$('goal-since').textContent,'Sinds 00:00');
+// Daily totals and goal always follow the calendar day (00:00-23:59), even when morning_start is 08:00.
 now='2026-11-15T00:00:00+01:00';card._tick();
-assert.equal(card.$('goal-count').textContent,'Vandaag 3 van 7 voedingen gegeven');
-now='2026-11-15T08:00:00+01:00';card._tick();
 assert.equal(card.$('goal-count').textContent,'Vandaag 0 van 7 voedingen gegeven');
+status.attributes.feeds.push(
+  {id:'early1',start:'2026-11-15T03:00:00+01:00',amount:115},
+  {id:'early2',start:'2026-11-15T07:00:00+01:00',amount:115},
+);
+now='2026-11-15T08:00:00+01:00';card.hass=hass();card._tick();
+assert.equal(card.$('goal-count').textContent,'Vandaag 2 van 7 voedingen gegeven');
+status.attributes.feeds=status.attributes.feeds.filter(f=>!['early1','early2'].includes(f.id));
+card.hass=hass();
 
 // When no_night_feeds is enabled, a bottle at or after night_starts_at jumps directly to morning_start.
 status.attributes.no_night_feeds=true;
@@ -280,13 +286,13 @@ assert.equal(card.$('outlook-target').textContent,'');
 now='2026-11-15T00:00:00+01:00';card._tick();
 assert.match(card.$('outlook-detail').textContent,/^0 gegeven · [1-9]/);
 
-// With morning_start set to 08:00, an overnight check at 00:30 still counts the closing 08:00–08:00 feeding day.
+// Even with morning_start set to 08:00, a check at 00:30 counts the new calendar day (00:00–23:59), while morning_start still anchors the daytime rhythm at 08:00.
 status.attributes.morning_start='08:00';
 now=localFeed('00:30');
 setOutlook({given:['2026-11-13T20:00:00+01:00'],anchor:'2026-11-13T20:00:00+01:00',due:localFeed('01:00')});
-assert.deepEqual(Array.from(card._forecastPlan().todayMinutes,m=>clockOf(m*60)),['01:00','06:00']);
-assert.equal(card.$('outlook-total').textContent,'3 van 7 voedingen');
-assert.equal(card.$('outlook-detail').textContent,'1 gegeven · 2 verwacht tot 08:00');
+assert.deepEqual(Array.from(card._forecastPlan().todayMinutes,m=>clockOf(m*60)),['01:00','06:00','08:00','11:00','14:00','17:00','20:00','23:00']);
+assert.equal(card.$('outlook-total').textContent,'8 van 7 voedingen');
+assert.equal(card.$('outlook-detail').textContent,'0 gegeven · 8 verwacht tot middernacht');
 
 // No phantom feeds from a missed night. Start the estimate with one open bottle now.
 status.attributes.morning_start=null;

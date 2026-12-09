@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+- Daily totals, daily goal and today's outlook always count per calendar day (`00:00–23:59`), so overnight and early-morning bottles count towards the current day. The configured morning start (`morning_start`) remains the anchor for the daytime rhythm and the next bottle when night feeds are disabled.
+
 ## 0.4.0
 
 - The bottle form follows the local date at midnight. Use the diary to record a bottle from an earlier day. Saved feeds can be deleted from the diary after checking the date, time and amount.

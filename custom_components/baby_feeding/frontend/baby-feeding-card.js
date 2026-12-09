@@ -378,11 +378,8 @@ class BabyFeedingCard extends HTMLElement {
   _nightStart(){const start=this._state('night_starts_at');return /^\d{2}:\d{2}$/.test(start||'')?start:'22:30';}
   _shiftDay(day,delta){return new Date(Date.parse(day+'T12:00:00Z')+delta*86400000).toISOString().slice(0,10);}
   _feedingDayBounds(nowMs){
-    const today=this._parts(nowMs).day,morning=this._morningStart();
-    if(!morning)return {start:this._morningEpoch({day:today,time:'00:00'})*1000,end:this._morningEpoch({day:this._shiftDay(today,1),time:'00:00'})*1000,morning:''};
-    const todayAnchor=this._morningEpoch({day:today,time:morning})*1000;
-    if(nowMs>=todayAnchor)return {start:todayAnchor,end:this._morningEpoch({day:this._shiftDay(today,1),time:morning})*1000,morning};
-    return {start:this._morningEpoch({day:this._shiftDay(today,-1),time:morning})*1000,end:todayAnchor,morning};
+    const today=this._parts(nowMs).day;
+    return {start:this._morningEpoch({day:today,time:'00:00'})*1000,end:this._morningEpoch({day:this._shiftDay(today,1),time:'00:00'})*1000,morning:''};
   }
   _morningEpoch({day,time}){
     const wall=Date.parse(day+'T'+time+':00Z');
