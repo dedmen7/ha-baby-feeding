@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- Added an on/off toggle (**Use fixed morning start**) in Day schedule settings so parents can easily enable or disable the fixed morning anchor (`08:00`) without having to clear a time input.
+
 ## 0.4.1
 
 - Daily totals, daily goal and today's outlook always count per calendar day (`00:00–23:59`), so overnight and early-morning bottles count towards the current day. The configured morning start (`morning_start`) remains the anchor for the daytime rhythm and the next bottle when night feeds are disabled.
